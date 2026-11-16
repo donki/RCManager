@@ -1,4 +1,4 @@
-﻿using FlaUI.Core.AutomationElements;
+using FlaUI.Core.AutomationElements;
 using FlaUI.Core.Tools;
 
 namespace SocRcManager.UITests;
@@ -134,7 +134,7 @@ public sealed class MainWindowTests
     [Fact]
     public void Conexion_MenuDelBotonDerecho_CopiaYEdita()
     {
-        using var app = RcApp.LaunchWith(RcApp.Connections(("Servidor", "Rdp", 3389)), []);
+        using var app = RcApp.LaunchWith(RcApp.Connections(("Servidor", "Rdp", 3389)), [], allowForeground: true);
 
         // El menu se abre por UI Automation (ShowContextMenu), sin mover el raton.
         var menu = app.OpenTreeContextMenu("Servidor");
@@ -155,7 +155,7 @@ public sealed class MainWindowTests
     [Fact]
     public void Carpeta_ExportarConFraseEImportarla()
     {
-        using var app = RcApp.LaunchWith(Folders(("Servidor", "Clientes/Acme"), ("Web", "Clientes")), []);
+        using var app = RcApp.LaunchWith(Folders(("Servidor", "Clientes/Acme"), ("Web", "Clientes")), [], allowForeground: true);
         var file = Path.Combine(app.DataFolder, "Acme-export.rcm");
 
         // Exportar la rama «Clientes/Acme» con frase (boton derecho sobre la carpeta).
@@ -199,7 +199,9 @@ public sealed class MainWindowTests
     [Fact]
     public void Importar_Rdp_DesdeAjustes()
     {
-        using var app = RcApp.Launch();
+        // El dialogo de abrir de Windows necesita el primer plano: si la aplicacion se lo devuelve a
+        // otra ventana (modo aislado), «Abrir» no hace nada (2026-11-16). Como la de exportar e importar.
+        using var app = RcApp.Launch(allowForeground: true);
         var rdp = RcApp.TestData("servidor-de-prueba.rdp");
         Assert.True(File.Exists(rdp));
 

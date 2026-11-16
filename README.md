@@ -1,4 +1,4 @@
-﻿# sOC Remote Connections Manager (sOCRCManager)
+# sOC Remote Connections Manager (sOCRCManager)
 
 Gestor de conexiones **RDP, SSH, SFTP/SCP y FTP/FTPS** para Windows, al estilo de Remote Desktop Manager: un árbol de
 servidores organizados por carpetas a la izquierda, y cada sesión en su pestaña a la derecha.
@@ -104,7 +104,7 @@ Framework 4.8 porque MSBuild de .NET Core no resuelve referencias COM.
 
 ## Pruebas
 
-`RCManager.Tests` (xUnit): **979 pruebas**, todas en verde. Referencian la aplicación entera y
+`RCManager.Tests` (xUnit): **993 pruebas**: 989 en verde y 4 de integración que se saltan solas sin servidor de pruebas (abajo). Referencian la aplicación entera y
 prueban la lógica (importadores .rdm/.rdp, exportar e importar .rcm, modelo y árbol, almacén, ajustes, DPAPI y cifrado de la
 nube, Google Drive/OneDrive y OAuth con un HTTP falso, errores de conexión, textos es/en, permisos,
 FTP contra un servidor FTP falso en 127.0.0.1, SFTP/SCP contra uno en memoria, el intérprete y las
@@ -118,12 +118,12 @@ control RDP (el de Windows, creado de verdad pero **nunca conectado**), SSH.NET,
 bandeja, los monitores y el ratón van detrás de interfaces con un doble. Nada toca los datos reales,
 el registro, la nube ni ningún servidor (solo 127.0.0.1).
 
-- Cobertura de lo instrumentado (`sOCRCManager.dll`, ReportGenerator): **99,4 %** de líneas.
-- Cobertura sobre toda la app: **99,4 %** (5147 de 5177 líneas ejecutables en 60 ficheros `.cs`).
+- Cobertura de lo instrumentado (`sOCRCManager.dll`): **99,0 %** de líneas.
+- Cobertura sobre toda la app: **99,0 %** (5168 de 5218 líneas ejecutables en 60 ficheros `.cs`).
   Lo que queda sin cubrir es el pegamento con Windows que no se puede ejecutar en una prueba sin
   efectos fuera: `Shell_NotifyIcon` y el menú de la bandeja, conectar SSH de verdad, `Connect()`
   del control RDP, el diálogo de abrir ficheros del sistema y poco más.
-- Tiempo del banco: **unos 95 s** (`dotnet test --no-build`, sin compilar). Fecha: 2026-10-16.
+- Tiempo del banco: **unos 85 s** (`dotnet test --no-build`, sin compilar). Fecha: 2026-11-16.
 
 **Cómo se cuenta «toda la app»** (`tools/cobertura-app.py <carpeta-de-resultados> --app . --detalle`):
 todos los `.cs` de la app, fuera de `obj/`, `bin/`, `*.g.cs`, `*.Designer.cs` y los proyectos de
@@ -135,8 +135,20 @@ sueltas, `using`, declaraciones sin cuerpo como `static extern`, atributos, inte
 comentarios. Por eso la cifra de toda la app puede salir unas décimas por encima de la de
 ReportGenerator, que sí cuenta las llaves.
 
+**Integración con un servidor SSH de pruebas** (`SshIntegrationTests`, SSH.NET de verdad: SFTP,
+SCP, chmod/chown y el terminal). Se saltan si no está `RCM_TEST_SSH`. El servidor es
+`tools/servidor-ssh-pruebas.py` (asyncssh, **solo 127.0.0.1**, usuario `prueba`/`secreto`, raíz en
+una carpeta temporal que borra al salir; se comporta como un Unix con modo, uid y gid). Nunca contra
+un servidor de trabajo ni una conexión guardada.
+
+```
+python -m pip install asyncssh
+python tools\servidor-ssh-pruebas.py --port 2222        # en otra consola; Ctrl+C lo para
+$env:RCM_TEST_SSH = "127.0.0.1:2222"; dotnet test RCManager.Tests --filter SshIntegrationTests
+```
+
 `RCManager.UITests` (FlaUI): **13 pruebas de interfaz** sobre el exe Debug en modo aislado, en
-**unos 18 s**: arranque, Ajustes, crear/editar/borrar una conexión, copiar la configuración de otra, el menú del botón derecho, exportar una carpeta y volver a importarla, importar un `.rdp`, idioma,
+**unos 50 s**: arranque, Ajustes, crear/editar/borrar una conexión, copiar la configuración de otra, el menú del botón derecho, exportar una carpeta y volver a importarla, importar un `.rdp`, idioma,
 «Acerca de», sacar una pestaña a su ventana y devolverla, varias ventanas sueltas al cerrar la
 principal, y la instancia única (segunda instancia con `--open` que trae la primera de la bandeja,
 y arranque con `--tray`). Ver `RCManager.UITests/README.md`.

@@ -43,6 +43,13 @@ public static class UnixMode
     /// <summary>El numero que entiende <c>SITE CHMOD</c> de FluentFTP: los digitos octales leidos como decimal (0o644 → 644).</summary>
     public static int ToFtpChmod(int mode) => Convert.ToInt32(Convert.ToString(mode, 8));
 
+    /// <summary>
+    /// El numero que entiende <c>ChangePermissions</c> de SSH.NET: tambien los digitos octales leidos
+    /// como decimal (0o750 → 750). Con los bits tal cual (0o750 = 488) SSH.NET lanza, y si sus cifras
+    /// son octales (0o644 = 420) pone otros permisos sin avisar.
+    /// </summary>
+    public static short ToSshNetMode(int mode) => (short)ToFtpChmod(mode & 0x1FF);
+
     /// <summary>Lo contrario: el 644 de un listado FTP a sus bits.</summary>
     public static int FromFtpChmod(int chmod) => Convert.ToInt32(chmod.ToString(), 8);
 }

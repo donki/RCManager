@@ -1,5 +1,31 @@
 ﻿# Changelog — sOC Remote Connections Manager
 
+## 2026.11.16.0 — SFTP/SCP probados con SSH.NET 2026 contra un servidor de pruebas
+
+- **Permisos por SFTP arreglados**: SSH.NET quiere el modo con las cifras octales escritas en
+  decimal (750) y se le pasaban los bits (488): «Permisos» fallaba con 750 y, con modos como 644,
+  ponía otros permisos sin avisar (r---w----). Ahora se convierte, como ya se hacía en FTP.
+- **El progreso de las transferencias SFTP no se pasa del 100 %**: SSH.NET 2026 avisa desde varios
+  hilos y a veces fuera de orden; se contaban bytes de más (372 KB de un fichero de 300 KB).
+- **SCP con las rutas entre comillas simples** (`ShellQuote`): con las dobles de antes, un nombre
+  con `$(...)` o comillas invertidas se habría interpretado en el shell del servidor. SSH.NET 2026
+  marca el constructor antiguo como obsoleto por eso.
+- Pruebas de integración contra un servidor SSH de pruebas local (`tools/servidor-ssh-pruebas.py`,
+  solo 127.0.0.1): SFTP y SCP (subir, bajar, listar, chmod, chown por número y por nombre, fechas,
+  renombrar, nombres raros) y el terminal (abre el shell, ejecuta órdenes, `exit`). Se saltan
+  solas sin la variable `RCM_TEST_SSH`.
+- Pruebas de interfaz sin robar el foco: en modo aislado (solo Debug) la aplicación devuelve el
+  primer plano en cuanto lo coge y no toma el foco del teclado sin él. De 0,3–16 s en primer plano
+  por prueba a 0–50 ms en 9 de 13; las que teclean o usan el diálogo de abrir de Windows lo
+  mantienen a propósito. `foco.log` mide cuánto lo tuvo cada prueba.
+- Pruebas: 993 de lógica (989 en verde y 4 de integración que se saltan sin servidor; con él, las 4
+  en verde); cobertura de toda la aplicación, 99,0 %. Interfaz: 13 pruebas (ver
+  `RCManager.UITests/README.md`).
+
+**English.** File permissions over SFTP are fixed (the mode was passed to SSH.NET in the wrong
+format), SFTP transfer progress no longer goes past 100 %, and SCP paths are now shell-quoted.
+SFTP, SCP and the SSH terminal were tested against a local test server.
+
 ## 2026.10.16.0 — Menús con el aspecto común de las apps sOC
 
 - Los menús del botón derecho (conexiones, carpetas, sesiones y pestañas) y el del icono junto al

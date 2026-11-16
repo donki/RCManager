@@ -61,9 +61,26 @@ arrancar y al acabar cada prueba.
 
 Todo va por patrones de UI Automation (Invoke, Value, SelectionItem): no se mueve el ratón ni se
 teclea, y las ventanas se abren sin activarse. Pero al pulsar un botón por UI Automation Windows le
-da a la aplicación permiso para pasar al frente, y tras el primer botón la ventana de pruebas acaba
-en primer plano (unos segundos por prueba, ~10 s la tanda entera). Mejor no escribir en otra ventana
-mientras corren.
+da a la aplicación permiso para pasar al frente, y cualquier activación de WPF lo aprovecha (abrir o
+cerrar un diálogo modal, dar el foco a una casilla, volver a la ventana dueña): hasta la 2026.10.16.0
+la ventana de pruebas se quedaba en primer plano de 0,3 a 16 s por prueba.
+
+Desde la 2026.11.16.0, en modo aislado (`Services/Sandbox.cs`):
+
+- **devuelve el primer plano**: con un `SetWinEventHook(EVENT_SYSTEM_FOREGROUND)` apunta la última
+  ventana de otro programa que lo tenía y, si una suya pasa al frente, se lo devuelve al instante;
+- **no coge el foco del teclado** mientras no tenga el primer plano (cancela `PreviewGotKeyboardFocus`).
+
+Medido el 2026-11-16 (`foco.log`, muestreo cada 50 ms): de 0,3–16 s por prueba a 0–50 ms en 9 de
+las 13. Quedan en primer plano a propósito las que lo necesitan, lanzadas con
+`allowForeground: true` (variable `SOC_SANDBOX_FOREGROUND=1`): las dos que teclean Mayús+F10 y la de
+importar un `.rdp`, porque el diálogo de abrir de Windows no hace caso a «Abrir» sin el primer plano.
+La de sacar una pestaña a su ventana aún lo tuvo ~0,5 s y acabó delante (quizá el control de
+Escritorio remoto, que se activa al cambiar de ventana); sin repetir la tanda para no molestar, queda por mirar. Mejor no escribir en
+otra ventana mientras corren.
+
+`foco.log` apunta por prueba si la aplicación robó el foco al arrancar, cómo acabó y **cuánto tiempo
+tuvo el primer plano** durante la prueba (y si fue a propósito).
 
 ## Cómo se buscan los controles
 

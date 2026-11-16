@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 using Renci.SshNet;
 using Renci.SshNet.Sftp;
 using SocRcManager.Models;
@@ -31,7 +31,7 @@ public sealed class SftpFileSystem : IRemoteFileSystem
     public bool SupportsPermissions => true;
 
     public Task ChangeModeAsync(string path, int mode, CancellationToken cancellationToken) =>
-        Task.Run(() => _sftp.ChangePermissions(path, (short)mode), cancellationToken);
+        Task.Run(() => _sftp.ChangePermissions(path, UnixMode.ToSshNetMode(mode)), cancellationToken);
 
     /// <summary>
     /// SFTP solo cambia el propietario por numero (uid/gid). Con nombres se lanza un
@@ -114,15 +114,15 @@ public sealed class SftpFileSystem : IRemoteFileSystem
         using var file = File.Create(localPath);
         if (_scp is not null)
         {
-            long last = 0;
-            void OnProgress(object? _, Renci.SshNet.Common.ScpDownloadEventArgs e) { progress.Report(e.Downloaded - last); last = e.Downloaded; }
+            var delta = new ProgressDelta(progress);
+            void OnProgress(object? _, Renci.SshNet.Common.ScpDownloadEventArgs e) => delta.Done(e.Downloaded);
             _scp.Downloading += OnProgress;
             try { _scp.Download(remotePath, file); }
             finally { _scp.Downloading -= OnProgress; }
             return;
         }
-        long previous = 0;
-        _sftp.DownloadFile(remotePath, file, done => { progress.Report((long)done - previous); previous = (long)done; });
+        var sftpDelta = new ProgressDelta(progress);
+        _sftp.DownloadFile(remotePath, file, done => sftpDelta.Done((long)done));
     }, cancellationToken);
 
     public Task UploadAsync(string localPath, string remotePath, IProgress<long> progress, CancellationToken cancellationToken) => Task.Run(() =>
@@ -130,15 +130,15 @@ public sealed class SftpFileSystem : IRemoteFileSystem
         using var file = File.OpenRead(localPath);
         if (_scp is not null)
         {
-            long last = 0;
-            void OnProgress(object? _, Renci.SshNet.Common.ScpUploadEventArgs e) { progress.Report(e.Uploaded - last); last = e.Uploaded; }
+            var delta = new ProgressDelta(progress);
+            void OnProgress(object? _, Renci.SshNet.Common.ScpUploadEventArgs e) => delta.Done(e.Uploaded);
             _scp.Uploading += OnProgress;
             try { _scp.Upload(file, remotePath); }
             finally { _scp.Uploading -= OnProgress; }
             return;
         }
-        long previous = 0;
-        _sftp.UploadFile(file, remotePath, true, done => { progress.Report((long)done - previous); previous = (long)done; });
+        var sftpDelta = new ProgressDelta(progress);
+        _sftp.UploadFile(file, remotePath, true, done => sftpDelta.Done((long)done));
     }, cancellationToken);
 
     public Task<FileEntry?> StatAsync(string path, CancellationToken cancellationToken) => Task.Run(() =>
@@ -172,6 +172,28 @@ public sealed class SftpFileSystem : IRemoteFileSystem
     }
 }
 
+/// <summary>
+/// El progreso de SSH.NET (bytes hechos en total) a lo que espera el explorador (bytes nuevos). SSH.NET
+/// 2026 lee por delante en paralelo y llama desde varios hilos, a veces con un total mas viejo
+/// despues de uno nuevo: sin cerrojo ni maximo se contaban bytes de mas (372 KB de un fichero de 300).
+/// </summary>
+internal sealed class ProgressDelta(IProgress<long> progress)
+{
+    private readonly object _gate = new();
+    private long _last;
+
+    public void Done(long total)
+    {
+        lock (_gate)
+        {
+            if (total <= _last)
+                return;
+            progress.Report(total - _last);
+            _last = total;
+        }
+    }
+}
+
 /// <summary>SCP: lo que se usa de <see cref="ScpClient"/>, para poder sustituirlo en las pruebas.</summary>
 public interface IScpChannel : IDisposable
 {
@@ -183,8 +205,14 @@ public interface IScpChannel : IDisposable
     void Upload(Stream source, string path);
 }
 
-/// <summary>El <see cref="ScpClient"/> de verdad ya tiene todo lo de <see cref="IScpChannel"/>.</summary>
-internal sealed class ScpChannel(ConnectionInfo info) : ScpClient(info), IScpChannel;
+/// <summary>
+/// El <see cref="ScpClient"/> de verdad ya tiene todo lo de <see cref="IScpChannel"/>. La ruta va en
+/// la orden <c>scp -t/-f</c> que interpreta el shell del servidor: entre comillas simples
+/// (<see cref="Renci.SshNet.RemotePathTransformation.ShellQuote"/>), no entre dobles como hacia SSH.NET por
+/// defecto, donde <c>$(...)</c> o una comilla invertida en un nombre se habrian ejecutado (SSH.NET
+/// 2026 marca ese constructor como obsoleto por eso).
+/// </summary>
+internal sealed class ScpChannel(ConnectionInfo info) : ScpClient(info, Renci.SshNet.RemotePathTransformation.ShellQuote), IScpChannel;
 
 /// <summary>
 /// Como se crean los clientes SSH: SFTP, SCP y una orden suelta por SSH (chown). Los de verdad

@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
@@ -26,6 +26,7 @@ public sealed class RcApp : IDisposable
     public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(15);
 
     private readonly string _testName;
+    private readonly bool _allowForeground;
     private readonly string _foregroundBeforeName;
     private int _shot;
 
@@ -40,9 +41,10 @@ public sealed class RcApp : IDisposable
     /// <summary>Si al arrancar la ventana de la aplicacion se quedo con el primer plano.</summary>
     public bool StoleFocusOnLaunch { get; }
 
-    private RcApp(string testName, string[] args, string? connectionsJson, bool hidden)
+    private RcApp(string testName, string[] args, string? connectionsJson, bool hidden, bool allowForeground = false)
     {
         _testName = testName;
+        _allowForeground = allowForeground;
         DataFolder = Path.Combine(Path.GetTempPath(), "sOCRCManager-uitests", $"{testName}-{Guid.NewGuid():N}");
         Directory.CreateDirectory(DataFolder);
         if (connectionsJson is not null)
@@ -52,6 +54,7 @@ public sealed class RcApp : IDisposable
         _foregroundBeforeName = ForegroundName();
         var psi = StartInfo(["--size", "1100x720", .. args]);
         App = Application.Launch(psi);
+        _foregroundSampler = new Timer(SampleForeground, null, 0, ForegroundSampleMs);
         if (hidden)
             return;
         WaitMainWindow();
@@ -63,14 +66,42 @@ public sealed class RcApp : IDisposable
             $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {testName}: {(StoleFocusOnLaunch ? "LA APP SE QUEDO CON EL PRIMER PLANO" : "sin robar el foco")}{Environment.NewLine}");
     }
 
-    public static RcApp Launch([System.Runtime.CompilerServices.CallerMemberName] string testName = "") => new(testName, [], null, hidden: false);
+    // Cuanto tiempo tuvo la aplicacion el primer plano durante la prueba (muestreado cada 50 ms):
+    // al acabar se apunta en foco.log. Lo que cuenta para quien trabaja en el equipo no es solo como
+    // acaba la prueba, sino si en algun momento le quito el teclado.
+    private readonly Timer _foregroundSampler;
+    private int _foregroundSamples;
+
+    /// <summary>Milisegundos (aprox.) que la aplicacion ha tenido el primer plano desde que arranco.</summary>
+    public int ForegroundMilliseconds => Volatile.Read(ref _foregroundSamples) * ForegroundSampleMs;
+
+    /// <summary>
+    /// La prueba trae la aplicacion al frente a proposito (Mayus+F10): no cuenta como robo de foco.
+    /// </summary>
+    public bool ForegroundOnPurpose { get; private set; }
+
+    private const int ForegroundSampleMs = 50;
+
+    private void SampleForeground(object? _)
+    {
+        try
+        {
+            GetWindowThreadProcessId(GetForegroundWindow(), out var fg);
+            if (fg == App.ProcessId)
+                Interlocked.Increment(ref _foregroundSamples);
+        }
+        catch (Exception) { }
+    }
+
+    public static RcApp Launch(bool allowForeground = false, [System.Runtime.CompilerServices.CallerMemberName] string testName = "") => new(testName, [], null, hidden: false, allowForeground);
 
     /// <summary>
     /// Con conexiones de prueba ya guardadas (JSON de connections.json) y argumentos (p. ej. --open).
     /// Con <paramref name="hidden"/> (--tray) no se espera la ventana: <see cref="WaitMainWindow"/>.
     /// </summary>
-    public static RcApp LaunchWith(string? connectionsJson, string[] args, bool hidden = false,
-        [System.Runtime.CompilerServices.CallerMemberName] string testName = "") => new(testName, args, connectionsJson, hidden);
+    /// <param name="allowForeground">Para las pruebas que teclean (Mayus+F10): la aplicacion no devuelve el primer plano (SOC_SANDBOX_FOREGROUND=1).</param>
+    public static RcApp LaunchWith(string? connectionsJson, string[] args, bool hidden = false, bool allowForeground = false,
+        [System.Runtime.CompilerServices.CallerMemberName] string testName = "") => new(testName, args, connectionsJson, hidden, allowForeground);
 
     /// <summary>El exe con SOC_SANDBOX apuntando a la carpeta de esta instancia (para la segunda instancia).</summary>
     public ProcessStartInfo StartInfo(IEnumerable<string> args)
@@ -83,6 +114,11 @@ public sealed class RcApp : IDisposable
         foreach (var a in args)
             psi.ArgumentList.Add(a);
         psi.Environment["SOC_SANDBOX"] = DataFolder;
+        // Sin esto, en modo aislado la aplicacion devuelve el primer plano en cuanto lo coge (Sandbox.ReturnForeground).
+        if (_allowForeground)
+            psi.Environment["SOC_SANDBOX_FOREGROUND"] = "1";
+        else
+            psi.Environment.Remove("SOC_SANDBOX_FOREGROUND");
         return psi;
     }
 
@@ -235,6 +271,7 @@ public sealed class RcApp : IDisposable
         var tree = ById(Main, "Tree");
         var item = tree.FindAllDescendants(Cf.ByControlType(FlaUI.Core.Definitions.ControlType.TreeItem))
             .Last(i => i.FindAllDescendants(Cf.ByControlType(FlaUI.Core.Definitions.ControlType.Text)).Any(t => t.Name == text));
+        ForegroundOnPurpose = true;
         Main.SetForeground();
         item.Focus();
         if (!Retry.WhileFalse(() => { GetWindowThreadProcessId(GetForegroundWindow(), out var pid); return pid == App.ProcessId; }, Timeout).Result)
@@ -333,9 +370,11 @@ public sealed class RcApp : IDisposable
     public void Dispose()
     {
         // Y al acabar: si algun dialogo se quedo con el primer plano durante la prueba, se nota aqui.
+        _foregroundSampler.Dispose();
         GetWindowThreadProcessId(GetForegroundWindow(), out var fgPid);
         File.AppendAllText(Path.Combine(ArtifactsFolder, "foco.log"),
-            $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {_testName} (al acabar): {(fgPid == App.ProcessId ? "LA APP TIENE EL PRIMER PLANO" : "sin el primer plano")} (antes: {_foregroundBeforeName}; ahora: {ForegroundName()}){Environment.NewLine}");
+            $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {_testName} (al acabar): {(fgPid == App.ProcessId ? "LA APP TIENE EL PRIMER PLANO" : "sin el primer plano")} (antes: {_foregroundBeforeName}; ahora: {ForegroundName()}); " +
+            $"en primer plano durante la prueba: ~{ForegroundMilliseconds} ms{(ForegroundOnPurpose ? " (a proposito: Mayus+F10)" : "")}{Environment.NewLine}");
         try
         {
             // Primero por las buenas (guarda el estado del arbol, como al cerrar a mano)...

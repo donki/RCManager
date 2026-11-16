@@ -530,6 +530,44 @@ public sealed class SandboxTests : IDisposable
         Assert.Equal(Path.Combine(Path.GetTempPath(), "sOCRCManager-sandbox"), Sandbox.Folder);
         Assert.Equal(Sandbox.Folder, Store.Folder);
     }
+
+    [Theory]
+    [InlineData(true, false, true)]    // modo aislado sin el primer plano: el foco no se mueve
+    [InlineData(true, true, false)]    // con el primer plano (Mayus+F10 de las pruebas): normal
+    [InlineData(false, false, false)]  // fuera del modo aislado: nunca
+    [InlineData(false, true, false)]
+    public void LaPuertaDelFoco_SoloCortaEnModoAisladoYSinPrimerPlano(bool sandbox, bool foreground, bool blocks) =>
+        Assert.Equal(blocks, Sandbox.BlocksFocus(sandbox, foreground));
+
+    [Fact]
+    public void ElPrimerPlano_SeDevuelveALaUltimaVentanaDeOtroPrograma()
+    {
+        var last = IntPtr.Zero;
+        var alive = new HashSet<IntPtr> { 11, 22 };
+        bool IsWindow(IntPtr h) => alive.Contains(h);
+
+        // Sin nadie a quien devolverlo (arranco sin primer plano de otro): se queda.
+        Assert.Equal(IntPtr.Zero, Sandbox.ForegroundChanged(5, pid: 100, ownPid: 100, ref last, IsWindow));
+        // Otro programa: se apunta y no se hace nada.
+        Assert.Equal(IntPtr.Zero, Sandbox.ForegroundChanged(11, pid: 7, ownPid: 100, ref last, IsWindow));
+        Assert.Equal(11, last);
+        // La aplicacion pasa al frente: se le devuelve al de antes.
+        Assert.Equal(11, Sandbox.ForegroundChanged(5, pid: 100, ownPid: 100, ref last, IsWindow));
+        // Sin ventana (cambio a «nadie»): ni se apunta ni se devuelve.
+        Assert.Equal(IntPtr.Zero, Sandbox.ForegroundChanged(IntPtr.Zero, pid: 0, ownPid: 100, ref last, IsWindow));
+        Assert.Equal(11, last);
+        // La de antes se cerro: no hay a quien devolverlo.
+        alive.Remove(11);
+        Assert.Equal(IntPtr.Zero, Sandbox.ForegroundChanged(5, pid: 100, ownPid: 100, ref last, IsWindow));
+        Assert.Equal("SOC_SANDBOX_FOREGROUND", Sandbox.ForegroundVariable);
+    }
+
+    [Fact]
+    public void ElBancoDePruebas_NoTieneElPrimerPlano()
+    {
+        // testhost no tiene ventanas visibles: el primer plano es de otro (o de nadie).
+        Assert.False(Sandbox.OwnsForeground());
+    }
 }
 
 /// <summary>Tema claro y oscuro.</summary>

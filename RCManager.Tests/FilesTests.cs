@@ -71,6 +71,34 @@ public class UnixModeTests
         Assert.Equal(mode, UnixMode.FromFtpChmod(ftp));
     }
 
+    [Theory]
+    [InlineData(0b111_101_000, 750)]   // sin convertir seria 488: SSH.NET lanza
+    [InlineData(0b110_100_100, 644)]   // sin convertir seria 420: SSH.NET pondria r---w----
+    [InlineData(0b1_111_101_101, 755)] // solo los nueve bits rwx
+    public void Chmod_de_SSH_NET_con_los_digitos_octales(int mode, short expected) =>
+        Assert.Equal(expected, UnixMode.ToSshNetMode(mode));
+
+    [Fact]
+    public void El_progreso_de_SSH_NET_no_cuenta_de_mas()
+    {
+        var reported = new List<long>();
+        var delta = new ProgressDelta(new Progress(reported.Add));
+        foreach (var total in new long[] { 100, 300, 200, 300, 450 })   // fuera de orden y repetido
+            delta.Done(total);
+        Assert.Equal([100, 200, 150], reported);
+
+        // Desde varios hilos a la vez: la suma es el total, ni un byte mas.
+        long sum = 0;
+        var parallel = new ProgressDelta(new Progress(n => Interlocked.Add(ref sum, n)));
+        Parallel.For(1, 5001, i => parallel.Done(i * 64L));
+        Assert.Equal(5000 * 64L, sum);
+    }
+
+    private sealed class Progress(Action<long> report) : IProgress<long>
+    {
+        public void Report(long value) => report(value);
+    }
+
     [Fact]
     public void FileEntry_sin_modo_no_tiene_texto()
     {

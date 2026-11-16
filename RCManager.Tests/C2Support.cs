@@ -163,10 +163,16 @@ public sealed class MemorySftp
             }
             case "ChangePermissions":
             {
-                Log.Add($"chmod {UnixMode.ToOctal((short)a[1]!)} {P(0)}");
+                // Como SSH.NET: el modo llega con los digitos octales leidos como decimal (750), y
+                // una cifra que no es octal (488 = 0o750 sin convertir) se rechaza.
+                var digits = (short)a[1]!;
+                if (digits is < 0 or > 777 || digits.ToString().Any(ch => ch > '7'))
+                    throw new ArgumentOutOfRangeException("mode");
+                var bits = UnixMode.FromFtpChmod(digits);
+                Log.Add($"chmod {UnixMode.ToOctal(bits)} {P(0)}");
                 Check(P(0));
                 var (_, uid, gid) = AttrsOf(P(0));
-                Attrs[P(0)] = ((short)a[1]!, uid, gid);
+                Attrs[P(0)] = (bits, uid, gid);
                 return null;
             }
             case "SetLastWriteTime": Log.Add("touch " + P(0)); Check(P(0)); Modified[P(0)] = (DateTime)a[1]!; return null;
