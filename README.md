@@ -30,7 +30,9 @@ servidores organizados por carpetas a la izquierda, y cada sesión en su pestañ
   ventana. Se entra con contraseña o con clave privada (OpenSSH/PEM, con o sin frase).
 - **SFTP / SCP** y **FTP / FTPS** en la pestaña, con un explorador de dos paneles como el de
   FileZilla: este equipo a la izquierda, el servidor a la derecha. Subir y bajar ficheros y carpetas
-  enteras (botón, F5, doble clic o arrastrando al otro panel) con cola, progreso y cancelar; crear
+  enteras (botón, F5, doble clic o arrastrando al otro panel; para subir, también arrastrando
+  desde el Explorador de Windows o el escritorio, a la carpeta que se ve o soltando encima de una
+  carpeta del servidor) con cola, progreso y cancelar; crear
   carpeta (F7), renombrar (F2), borrar (Supr), subir un nivel (Retroceso). SFTP con contraseña o
   clave privada, opción de transferir por SCP; FTPS explícito o implícito. [FluentFTP](https://github.com/robinrodricks/FluentFTP)
   (MIT) para FTP. En servidores Linux/Unix: columnas de permisos y propietario y un botón para
@@ -104,7 +106,7 @@ Framework 4.8 porque MSBuild de .NET Core no resuelve referencias COM.
 
 ## Pruebas
 
-`RCManager.Tests` (xUnit): **993 pruebas**: 989 en verde y 4 de integración que se saltan solas sin servidor de pruebas (abajo). Referencian la aplicación entera y
+`RCManager.Tests` (xUnit): **1011 pruebas**: 1007 en verde y 4 de integración que se saltan solas sin servidor de pruebas (abajo). Referencian la aplicación entera y
 prueban la lógica (importadores .rdm/.rdp, exportar e importar .rcm, modelo y árbol, almacén, ajustes, DPAPI y cifrado de la
 nube, Google Drive/OneDrive y OAuth con un HTTP falso, errores de conexión, textos es/en, permisos,
 FTP contra un servidor FTP falso en 127.0.0.1, SFTP/SCP contra uno en memoria, el intérprete y las
@@ -118,12 +120,12 @@ control RDP (el de Windows, creado de verdad pero **nunca conectado**), SSH.NET,
 bandeja, los monitores y el ratón van detrás de interfaces con un doble. Nada toca los datos reales,
 el registro, la nube ni ningún servidor (solo 127.0.0.1).
 
-- Cobertura de lo instrumentado (`sOCRCManager.dll`): **99,0 %** de líneas.
-- Cobertura sobre toda la app: **99,0 %** (5168 de 5218 líneas ejecutables en 60 ficheros `.cs`).
+- Cobertura de lo instrumentado (`sOCRCManager.dll`): **97,8 %** de líneas.
+- Cobertura sobre toda la app: **98,0 %** (5266 de 5372 líneas ejecutables en 61 ficheros `.cs`).
   Lo que queda sin cubrir es el pegamento con Windows que no se puede ejecutar en una prueba sin
   efectos fuera: `Shell_NotifyIcon` y el menú de la bandeja, conectar SSH de verdad, `Connect()`
   del control RDP, el diálogo de abrir ficheros del sistema y poco más.
-- Tiempo del banco: **unos 85 s** (`dotnet test --no-build`, sin compilar). Fecha: 2026-11-16.
+- Tiempo del banco: **unos 105 s** (`dotnet test`, con cobertura). Fecha: 2026-12-01.
 
 **Cómo se cuenta «toda la app»** (`tools/cobertura-app.py <carpeta-de-resultados> --app . --detalle`):
 todos los `.cs` de la app, fuera de `obj/`, `bin/`, `*.g.cs`, `*.Designer.cs` y los proyectos de

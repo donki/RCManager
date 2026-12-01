@@ -19,17 +19,19 @@ public partial class FileBrowserControl : UserControl
     private Connection? _options;
     private FileTransfer? _engine;
     private CancellationTokenSource? _transfer;
-    private readonly Queue<(FilePane From, FilePane To, IReadOnlyList<FileEntry> Entries)> _queue = new();
+    private readonly Queue<(IFileSide From, FilePane To, string Target, IReadOnlyList<FileEntry> Entries)> _queue = new();
     private bool _busy;
 
     public FileBrowserControl()
     {
         InitializeComponent();
         CancelButton.ToolTip = Loc.Get("FilesCancel");
-        LocalPane.TransferRequested += entries => Enqueue(LocalPane, RemotePane, entries);
-        RemotePane.TransferRequested += entries => Enqueue(RemotePane, LocalPane, entries);
-        LocalPane.DroppedFrom += (from, entries) => Enqueue(from, LocalPane, entries);
-        RemotePane.DroppedFrom += (from, entries) => Enqueue(from, RemotePane, entries);
+        LocalPane.TransferRequested += entries => Enqueue(LocalPane.Side, RemotePane, RemotePane.CurrentPath, entries);
+        RemotePane.TransferRequested += entries => Enqueue(RemotePane.Side, LocalPane, LocalPane.CurrentPath, entries);
+        LocalPane.DroppedFrom += (from, entries, target) => Enqueue(from.Side, LocalPane, target, entries);
+        RemotePane.DroppedFrom += (from, entries, target) => Enqueue(from.Side, RemotePane, target, entries);
+        // Del Explorador de Windows al servidor: se sube igual que desde el panel de este PC.
+        RemotePane.FilesDropped += (entries, target) => Enqueue(LocalPane.Side, RemotePane, target, entries);
         LocalPane.Failed += m => Failed?.Invoke(m);
         RemotePane.Failed += m => Failed?.Invoke(m);
         RemotePane.EditRequested += entry => _ = EditRemoteAsync(entry);
@@ -66,11 +68,11 @@ public partial class FileBrowserControl : UserControl
     //  Transferencias
     // =====================================================================
 
-    private void Enqueue(FilePane from, FilePane to, IReadOnlyList<FileEntry> entries)
+    private void Enqueue(IFileSide? from, FilePane to, string target, IReadOnlyList<FileEntry> entries)
     {
-        if (entries.Count == 0 || to.CurrentPath.Length == 0)
+        if (from is null || entries.Count == 0 || target.Length == 0)
             return;
-        _queue.Enqueue((from, to, entries));
+        _queue.Enqueue((from, to, target, entries));
         if (!_busy)
             _ = RunQueueAsync();
     }
@@ -90,8 +92,8 @@ public partial class FileBrowserControl : UserControl
         {
             while (_queue.Count > 0 && !token.IsCancellationRequested)
             {
-                var (from, to, entries) = _queue.Dequeue();
-                await _engine!.RunAsync(from.Side!, to.Side!, to.CurrentPath, entries, options,
+                var (from, to, target, entries) = _queue.Dequeue();
+                await _engine!.RunAsync(from, to.Side!, target, entries, options,
                     name => ConflictWindow.Ask(Window.GetWindow(this)!, name), ShowProgress, token);
                 await to.RefreshAsync();
             }

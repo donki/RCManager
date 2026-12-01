@@ -282,6 +282,19 @@ public static class PaneInput
         return (e.Effects, e.Handled);
     }
 
+    /// <summary>El raton sale del elemento arrastrando (DragLeave).</summary>
+    public static void DragLeave(UIElement target, IDataObject data)
+    {
+        var ctor = typeof(DragEventArgs).GetConstructors(System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+            .First(c => c.GetParameters().Length == 5);
+        var e = (DragEventArgs)ctor.Invoke([data, DragDropKeyStates.LeftMouseButton, DragDropEffects.Copy, target, new Point(1, 1)]);
+        e.RoutedEvent = DragDrop.DragLeaveEvent;
+        target.RaiseEvent(e);
+    }
+
+    /// <summary>Lo que suelta el Explorador de Windows: rutas en el formato FileDrop.</summary>
+    public static DataObject Explorer(params string[] paths) => new(DataFormats.FileDrop, paths);
+
     private static DependencyObject FindUiElement(DependencyObject o)
     {
         while (o is not UIElement)

@@ -23,7 +23,8 @@ public sealed class FileRow(FileEntry entry)
 /// <summary>
 /// Un lado del explorador: la ruta, la lista y los botones. Navegar (doble clic, Intro, ↑,
 /// Retroceso), crear carpeta (F7), renombrar (F2), borrar (Supr) y pedir la transferencia al otro
-/// lado (F5, el boton o arrastrar). Quien transfiere es <see cref="FileBrowserControl"/>.
+/// lado (F5, el boton o arrastrar; al remoto tambien desde el Explorador de Windows). Quien
+/// transfiere es <see cref="FileBrowserControl"/>.
 /// </summary>
 public partial class FilePane : UserControl
 {
@@ -74,8 +75,11 @@ public partial class FilePane : UserControl
         set => HiddenButton.IsChecked = value;
     }
 
-    /// <summary>Han soltado aqui elementos del otro panel: bajarlos o subirlos a este directorio.</summary>
-    public event Action<FilePane, IReadOnlyList<FileEntry>>? DroppedFrom;
+    /// <summary>Han soltado aqui elementos del otro panel: bajarlos o subirlos a esa carpeta (la que se ve o la de debajo).</summary>
+    public event Action<FilePane, IReadOnlyList<FileEntry>, string>? DroppedFrom;
+
+    /// <summary>Remoto: han soltado ficheros o carpetas del Explorador de Windows; subirlos a esa carpeta.</summary>
+    public event Action<IReadOnlyList<FileEntry>, string>? FilesDropped;
 
     public event Action<string>? Failed;
 
@@ -354,21 +358,77 @@ public partial class FilePane : UserControl
     /// <summary>El arrastrar de Windows (bucle propio hasta soltar).</summary>
     internal static Action<DependencyObject, DataObject> StartDrag { get; set; } = (source, data) => DragDrop.DoDragDrop(source, data, DragDropEffects.Copy);
 
+    // ------------------------------------------------------------------ soltar (del otro panel o del Explorador)
+
+    /// <summary>
+    /// La fila de la carpeta sobre la que se va a soltar lo lleva a true (la plantilla la resalta);
+    /// se apaga al salir, al soltar o al pasar a otra fila.
+    /// </summary>
+    public static readonly DependencyProperty IsDropTargetProperty =
+        DependencyProperty.RegisterAttached("IsDropTarget", typeof(bool), typeof(FilePane), new PropertyMetadata(false));
+
+    public static bool GetIsDropTarget(DependencyObject element) => (bool)element.GetValue(IsDropTargetProperty);
+
+    public static void SetIsDropTarget(DependencyObject element, bool value) => element.SetValue(IsDropTargetProperty, value);
+
+    private ListViewItem? _dropItem;
+
+    /// <summary>Que se suelta y a donde: elementos del otro panel, rutas del Explorador (solo en el remoto), o nada.</summary>
+    private (FileDrag? Drag, IReadOnlyList<string>? Paths, string? Target, ListViewItem? Item) WhatDrops(DragEventArgs e)
+    {
+        var item = ItemUnder(e.OriginalSource as DependencyObject);
+        var target = DropRules.TargetDirectory((item?.Content as FileRow)?.Entry, CurrentPath);
+        if (target is null || _side is null)
+            return default;
+        if (e.Data.GetData(typeof(FileDrag)) is FileDrag drag)
+            return ReferenceEquals(drag.Source, this) ? default : (drag, null, target, item);
+        if (!_side.IsLocal && (e.AllowedEffects & DragDropEffects.Copy) != 0 && e.Data.GetData(DataFormats.FileDrop) is string[] { Length: > 0 } paths)
+            return (null, paths, target, item);
+        return default;
+    }
+
     private void OnListDragOver(object sender, DragEventArgs e)
     {
-        e.Effects = e.Data.GetData(typeof(FileDrag)) is FileDrag drag && !ReferenceEquals(drag.Source, this) && CurrentPath.Length > 0
-            ? DragDropEffects.Copy
-            : DragDropEffects.None;
+        var (drag, paths, target, item) = WhatDrops(e);
+        var accepts = drag is not null || paths is not null;
+        e.Effects = accepts ? DragDropEffects.Copy : DragDropEffects.None;
         e.Handled = true;
+        // Sobre una carpeta se resalta esa fila; si va a la carpeta que se ve, el marco del panel.
+        var intoItem = accepts && item is not null && target != CurrentPath;
+        ShowDropTarget(intoItem ? item : null, accepts && !intoItem);
     }
+
+    private void OnListDragLeave(object sender, DragEventArgs e) => ShowDropTarget(null, false);
 
     private void OnListDrop(object sender, DragEventArgs e)
     {
-        if (e.Data.GetData(typeof(FileDrag)) is FileDrag drag && !ReferenceEquals(drag.Source, this) && CurrentPath.Length > 0)
+        ShowDropTarget(null, false);
+        var (drag, paths, target, _) = WhatDrops(e);
+        if (drag is not null)
         {
             e.Handled = true;
-            DroppedFrom?.Invoke(drag.Source, drag.Entries);
+            DroppedFrom?.Invoke(drag.Source, drag.Entries, target!);
         }
+        else if (paths is not null)
+        {
+            e.Handled = true;
+            var entries = DropRules.FromWindowsPaths(paths);
+            if (entries.Count > 0)
+                FilesDropped?.Invoke(entries, target!);
+        }
+    }
+
+    private void ShowDropTarget(ListViewItem? item, bool frame)
+    {
+        if (_dropItem is not null && !ReferenceEquals(_dropItem, item))
+            SetIsDropTarget(_dropItem, false);
+        _dropItem = item;
+        if (item is not null)
+            SetIsDropTarget(item, true);
+        if (frame)
+            DropFrame.SetResourceReference(Border.BorderBrushProperty, "Primary");
+        else
+            DropFrame.BorderBrush = System.Windows.Media.Brushes.Transparent;
     }
 
     private static ListViewItem? ItemUnder(DependencyObject? source)

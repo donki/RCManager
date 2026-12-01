@@ -1,5 +1,19 @@
 ﻿# Changelog — sOC Remote Connections Manager
 
+## 2026.12.1.0 — Subir arrastrando desde el Explorador de Windows
+
+- **Arrastrar ficheros y carpetas del Explorador (o del escritorio) al panel del servidor** los
+  sube, en SFTP, SCP, FTP y FTPS. Soltados en un hueco van a la carpeta que se ve; soltados encima
+  de una carpeta, dentro de ella. Varios a la vez y carpetas enteras, con lo que llevan dentro.
+- Igual que las demás subidas: con la barra de progreso y el botón de parar, en cola detrás de lo
+  que ya se esté transfiriendo, y preguntando (o no) qué hacer si el fichero ya existe, según la
+  opción de la conexión.
+- Al arrastrar se ve a dónde irá: el cursor de copiar, la carpeta de debajo resaltada o, si va a la
+  carpeta que se ve, un marco alrededor del panel. Lo mismo al arrastrar de un panel a otro, que
+  ahora también puede soltar dentro de una carpeta.
+- Al revés (del panel del servidor al Explorador) todavía no: se baja con el botón, F5 o
+  arrastrando al panel de este PC.
+
 ## 2026.11.20.5 — Todas las pantallas remotas en un solo monitor
 
 - **Botón nuevo en la pestaña (RDP, con dos monitores o más)**: pantalla completa con todas las

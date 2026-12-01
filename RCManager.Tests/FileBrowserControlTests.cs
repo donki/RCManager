@@ -127,6 +127,57 @@ public sealed class FileBrowserControlTests : UiTest
     }
 
     [Fact]
+    public void DelExplorador_SubeFicherosYCarpetasEnteras_AlHuecoYALaCarpetaDeDebajo()
+    {
+        Host();
+        var informe = Dir.File("escritorio/informe.txt", "informe");
+        Dir.File("escritorio/fotos/una.jpg", "u");
+        Dir.File("escritorio/fotos/viaje/dos.jpg", "dos");
+        var fotos = Path.Combine(Dir.Path, "escritorio", "fotos");
+
+        // En un hueco: a la carpeta que enseña el panel, con carpetas dentro de carpetas.
+        Ui.Run(() => Assert.True(PaneInput.Drag(_browser.RemotePane.List, PaneInput.Explorer(informe, fotos), drop: true).Handled));
+        WaitText(Loc.Get("FilesDone"));
+        Assert.Equal("informe", _server.Text("/srv/informe.txt"));
+        Assert.True(_server.HasDir("/srv/fotos/viaje"));
+        Assert.Equal("dos", _server.Text("/srv/fotos/viaje/dos.jpg"));
+        Assert.Equal("u", _server.Text("/srv/fotos/una.jpg"));
+        Ui.WaitUntil(() => _browser.RemotePane.List.Items.Cast<FileRow>().Any(r => r.Name == "fotos"));
+
+        // Encima de la carpeta «web»: dentro de ella, y el panel sigue en /srv.
+        Ui.Run(() =>
+        {
+            var row = ((IEnumerable<FileRow>)_browser.RemotePane.List.ItemsSource).Single(r => r.Name == "web");
+            _browser.RemotePane.List.UpdateLayout();
+            var item = (ListViewItem)_browser.RemotePane.List.ItemContainerGenerator.ContainerFromItem(row);
+            Assert.True(PaneInput.Drag(item, PaneInput.Explorer(informe), drop: true).Handled);
+        });
+        Ui.WaitUntil(() => _server.HasFile("/srv/web/informe.txt"));
+        WaitText(Loc.Get("FilesDone"));
+        Assert.Equal("/srv", Ui.Run(() => _browser.RemotePane.CurrentPath));
+        Assert.Empty(_failed);
+    }
+
+    [Fact]
+    public void DelExplorador_SiYaExiste_PreguntaComoLasDemasSubidas()
+    {
+        _options.TransferOnConflict = 0;
+        Host();
+        var notas = Dir.File("escritorio/notas.txt", "del escritorio");
+        Ui.Answer<ConflictWindow>(w => Ui.Click(Ui.ButtonById(w, "SkipButton")!));
+        Ui.Run(() => PaneInput.Drag(_browser.RemotePane.List, PaneInput.Explorer(notas), drop: true));
+        WaitText(Loc.Get("FilesDone"));
+        Assert.Single(Ui.Modals);
+        Assert.Equal("hola\nmundo", _server.Text("/srv/notas.txt"));
+
+        Ui.Answer<ConflictWindow>(w => Ui.Click(Ui.ButtonById(w, "OverwriteButton")!));
+        Ui.Run(() => _browser.TransferText.Text = string.Empty);
+        Ui.Run(() => PaneInput.Drag(_browser.RemotePane.List, PaneInput.Explorer(notas), drop: true));
+        WaitText(Loc.Get("FilesDone"));
+        Assert.Equal("del escritorio", _server.Text("/srv/notas.txt"));
+    }
+
+    [Fact]
     public void Conflicto_LaVentanaPregunta_YParaTodos()
     {
         _options.TransferOnConflict = 0;

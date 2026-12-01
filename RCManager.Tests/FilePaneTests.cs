@@ -572,8 +572,8 @@ public sealed class FilePaneTests : UiTest
         });
         Ui.WaitUntil(() => target.CurrentPath == "/srv");
 
-        var dropped = new List<(FilePane From, IReadOnlyList<FileEntry> Entries)>();
-        Ui.Run(() => target.DroppedFrom += (f, e) => dropped.Add((f, e)));
+        var dropped = new List<(FilePane From, IReadOnlyList<FileEntry> Entries, string Target)>();
+        Ui.Run(() => target.DroppedFrom += (f, e, t) => dropped.Add((f, e, t)));
         DependencyObject? started = null;
         IDataObject? data = null;
         var old = FilePane.StartDrag;
@@ -619,6 +619,18 @@ public sealed class FilePaneTests : UiTest
             var drop = Assert.Single(dropped);
             Assert.Same(source, drop.From);
             Assert.Equal("/srv/notas.txt", Assert.Single(drop.Entries).FullPath);
+            Assert.Equal("/srv", drop.Target);
+
+            // Soltado encima de una carpeta del otro panel: va dentro de ella.
+            Ui.Run(() =>
+            {
+                var www = Container(target, "www");
+                Assert.Equal(DragDropEffects.Copy, PaneInput.Drag(www, data!, drop: false).Effects);
+                Assert.True(FilePane.GetIsDropTarget(www));
+                Assert.True(PaneInput.Drag(www, data!, drop: true).Handled);
+                Assert.False(FilePane.GetIsDropTarget(www));
+            });
+            Assert.Equal("/srv/www", dropped[^1].Target);
 
             // Sin seleccion no se arrastra.
             Select();
@@ -646,6 +658,87 @@ public sealed class FilePaneTests : UiTest
             Assert.Equal(DragDropEffects.None, PaneInput.Drag(_pane.List, data, drop: false).Effects);
             Assert.False(PaneInput.Drag(_pane.List, data, drop: true).Handled);
         });
+    }
+
+    private static ListViewItem Container(FilePane pane, string name)
+    {
+        var row = ((IEnumerable<FileRow>)pane.List.ItemsSource).Single(r => r.Name == name);
+        pane.List.UpdateLayout();
+        return (ListViewItem)pane.List.ItemContainerGenerator.ContainerFromItem(row);
+    }
+
+    private bool FrameLit => Ui.Run(() => _pane.DropFrame.BorderBrush is System.Windows.Media.SolidColorBrush b && b.Color.A > 0);
+
+    [Fact]
+    public void DelExplorador_AlRemoto_HuecoCarpetaYFichero_ConResaltado()
+    {
+        var file = Dir.File("escritorio/informe.txt", "i");
+        Dir.File("escritorio/fotos/una.jpg", "u");
+        var folder = Path.Combine(Dir.Path, "escritorio", "fotos");
+        HostRemote();
+        var dropped = new List<(IReadOnlyList<FileEntry> Entries, string Target)>();
+        Ui.Run(() => _pane.FilesDropped += (e, t) => dropped.Add((e, t)));
+        var data = PaneInput.Explorer(file, folder);
+        Assert.False(FrameLit);
+
+        Ui.Run(() =>
+        {
+            // En un hueco: a la carpeta que se ve, con el marco del panel.
+            Assert.Equal(DragDropEffects.Copy, PaneInput.Drag(_pane.List, data, drop: false).Effects);
+        });
+        Assert.True(FrameLit);
+        Ui.Run(() =>
+        {
+            // Encima de una carpeta: esa fila, sin marco; al pasar a un fichero, el marco y la fila se apaga.
+            var www = Container(_pane, "www");
+            PaneInput.Drag(www, data, drop: false);
+            Assert.True(FilePane.GetIsDropTarget(www));
+            var notas = Container(_pane, "notas.txt");
+            Assert.Equal(DragDropEffects.Copy, PaneInput.Drag(notas, data, drop: false).Effects);
+            Assert.False(FilePane.GetIsDropTarget(www));
+            Assert.False(FilePane.GetIsDropTarget(notas));
+        });
+        Assert.True(FrameLit);
+        Ui.Run(() => PaneInput.DragLeave(_pane.List, data));
+        Assert.False(FrameLit);
+
+        // Soltar en el hueco y encima de la carpeta.
+        Ui.Run(() =>
+        {
+            Assert.True(PaneInput.Drag(_pane.List, data, drop: true).Handled);
+            Assert.True(PaneInput.Drag(Container(_pane, "www"), data, drop: true).Handled);
+        });
+        Assert.False(FrameLit);
+        Assert.Equal(2, dropped.Count);
+        Assert.Equal("/srv", dropped[0].Target);
+        Assert.Equal("/srv/www", dropped[1].Target);
+        Assert.Equal(["informe.txt", "fotos"], dropped[0].Entries.Select(e => e.Name));
+        Assert.True(dropped[0].Entries[1].IsDirectory);
+
+        // Rutas que ya no existen: se acepta el arrastre pero no se sube nada.
+        Ui.Run(() => Assert.True(PaneInput.Drag(_pane.List, PaneInput.Explorer(Path.Combine(Dir.Path, "no-esta.txt")), drop: true).Handled));
+        Assert.Equal(2, dropped.Count);
+
+        // Lo que no son ficheros, o un FileDrop vacio: no.
+        Ui.Run(() =>
+        {
+            Assert.Equal(DragDropEffects.None, PaneInput.Drag(_pane.List, PaneInput.Explorer(), drop: false).Effects);
+            Assert.False(PaneInput.Drag(_pane.List, new DataObject("texto"), drop: true).Handled);
+        });
+        Assert.False(FrameLit);
+    }
+
+    [Fact]
+    public void DelExplorador_AlPanelLocal_NoSeAdmite()
+    {
+        HostLocal();
+        var data = PaneInput.Explorer(Path.Combine(Dir.Path, "Zeta.txt"));
+        Ui.Run(() =>
+        {
+            Assert.Equal(DragDropEffects.None, PaneInput.Drag(_pane.List, data, drop: false).Effects);
+            Assert.False(PaneInput.Drag(_pane.List, data, drop: true).Handled);
+        });
+        Assert.False(FrameLit);
     }
 
     /// <summary>Un lado que puede hacerse esperar al listar (para ver que gana la ultima navegacion).</summary>
