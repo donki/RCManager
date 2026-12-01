@@ -1,5 +1,39 @@
 ﻿# Changelog — sOC Remote Connections Manager
 
+## 2026.11.20.5 — Todas las pantallas remotas en un solo monitor
+
+- **Botón nuevo en la pestaña (RDP, con dos monitores o más)**: pantalla completa con todas las
+  pantallas remotas juntas en el monitor donde está la ventana, encogidas para que quepan. La sesión
+  tiene tantas pantallas como monitores este PC. Vale solo esa vez: al salir (Ctrl+Esc o la barra de
+  conexión) vuelve a la pestaña con una sola pantalla y con el escalado de la conexión.
+- Quedan así los dos botones: una pantalla remota en cada monitor (pantalla con otra detrás) y todas
+  juntas en uno (cuadrícula).
+
+## 2026.11.20.4 — «Todos los monitores» de verdad: una pantalla remota en cada monitor
+
+- **Arreglado «todos los monitores»** (el botón de la pestaña y la opción de la conexión): las
+  pantallas remotas salían todas juntas, encogidas, en un solo monitor. El control de Windows, a
+  pantalla completa, solo ocupa un monitor; ahora la pantalla completa la hace RC Manager, como
+  mstsc: estira su ventana sin marco sobre todos los monitores y el escritorio remoto mide lo mismo,
+  así cada pantalla remota cae en su monitor. Se sale con Ctrl+Esc, F11, la barra de conexión o
+  Ctrl+Alt+Pausa, y la ventana vuelve a donde estaba.
+
+## 2026.11.20.3 — Botón de «todos los monitores» en la pestaña
+
+- **Pantalla completa en todos los monitores desde la pestaña** (RDP, con dos monitores o más en
+  este PC): un botón nuevo en la cabecera (una pantalla con otra detrás) reconecta la sesión a pantalla completa
+  con una pantalla remota en cada monitor local, aunque la conexión no tenga marcado «Usar todos
+  los monitores». Vale solo esa vez: con Ctrl+Esc (o saliendo de pantalla completa) vuelve a la
+  pestaña con una sola pantalla. Es lo mismo que hace el Escritorio remoto de Windows con
+  «use multimon:i:1». (En la 2026.11.20.2, solo en OneDrive, el icono eran dos pantallas y parecían
+  dos botones.)
+
+## 2026.11.20.1 — Fuera los botones de pantalla del PC local
+
+- Se quitan los botones por monitor de la cabecera de la pestaña que traía la 2026.11.20.0 (solo
+  llegó a OneDrive): elegían la pantalla del PC local, y lo que se quería era elegir la pantalla
+  del equipo remoto (ver `docs/ELEGIR-PANTALLA.md`). Por lo demás, igual que la 2026.11.16.0.
+
 ## 2026.11.16.0 — SFTP/SCP probados con SSH.NET 2026 contra un servidor de pruebas
 
 - **Permisos por SFTP arreglados**: SSH.NET quiere el modo con las cifras octales escritas en

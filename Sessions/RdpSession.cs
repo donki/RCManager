@@ -47,7 +47,7 @@ public sealed class RdpSession : ISession
         // Pantalla completa del propio control: la barra superior de mstsc (se esconde sola y trae
         // el boton de restaurar) pide salir por este evento; hay que obedecer poniendo FullScreen
         // a false, el control no lo hace solo.
-        _rdp.RequestLeaveFullScreen += () => _rdp.FullScreen = false;
+        _rdp.RequestLeaveFullScreen += LeaveFullScreen;
         // Los otros dos botones de esa barra tampoco hacen nada solos: cerrar pregunta al programa
         // si puede (el control lo permite y desconecta, y OnDisconnected cierra la pestaña), y
         // minimizar pide al contenedor que se minimice.
@@ -88,9 +88,15 @@ public sealed class RdpSession : ISession
 
     private int _scaleTries;
     private bool _connected;
-    private enum Reconnect { None, FullScreenAllMonitors, Tab }
+    /// <summary>
+    /// A que se reconecta: todos los monitores con una pantalla remota en cada monitor
+    /// (<see cref="Reconnect.FullScreenAllMonitors"/>), todas las pantallas remotas juntas en un solo
+    /// monitor (<see cref="Reconnect.FullScreenAllInOne"/>) o la pestaña con una sola pantalla.
+    /// </summary>
+    private enum Reconnect { None, FullScreenAllMonitors, FullScreenAllInOne, Tab }
     private Reconnect _reconnect;
     private bool _multiMonitorSession;
+    private Reconnect _multiMonitorMode;
     private bool _closing;
 
     private void OnDisconnected(int reason)
@@ -100,28 +106,43 @@ public sealed class RdpSession : ISession
         // completa), asi que la pestaña conecta sin multimonitor y la pantalla completa con el.
         if (_reconnect != Reconnect.None)
         {
-            var toFullScreen = _reconnect == Reconnect.FullScreenAllMonitors;
+            var mode = _reconnect;
             _reconnect = Reconnect.None;
-            _host.Dispatcher.BeginInvoke(() => ReconnectNow(toFullScreen), DispatcherPriority.Background);
+            _host.Dispatcher.BeginInvoke(() => ReconnectNow(mode), DispatcherPriority.Background);
         }
         else
         {
+            EndSpan();
             Ended?.Invoke(ConnectionErrors.DescribeRdpDisconnect(reason));
         }
         _connected = false;
         ScaleRetryTimer.Stop();
     }
 
-    private void ReconnectNow(bool toFullScreen)
+    private void ReconnectNow(Reconnect mode)
     {
         try
         {
+            var toFullScreen = mode != Reconnect.Tab;
+            var span = mode == Reconnect.FullScreenAllMonitors;
             _rdp.SetUseMultimon(toFullScreen);
-            var (w, h) = toFullScreen ? (FullScreenBounds().Width, FullScreenBounds().Height)
+            // Una pantalla remota en cada monitor: la ventana la estira el programa sobre todos (como
+            // mstsc), y el escritorio remoto mide lo mismo que esa union. Todas en un monitor: la
+            // pantalla completa del control, que ocupa uno solo y las encoge (SmartSizing) para que quepan.
+            _rdp.SetContainerHandledFullScreen(span);
+            _rdp.SetSmartSizing(mode == Reconnect.FullScreenAllInOne || _connection.RdpSmartSizing);
+            var all = AllScreensBounds();
+            var (w, h) = toFullScreen ? (all.Width, all.Height)
                 : _connection.RdpWidth > 0 && _connection.RdpHeight > 0 ? (_connection.RdpWidth, _connection.RdpHeight) : PixelSize();
             _rdp.SetDesktopSize(w, h);
+            if (span && !_spanning)
+            {
+                _spanning = true;
+                SpanRequested?.Invoke(all);
+            }
             _rdp.FullScreen = toFullScreen;
             _multiMonitorSession = toFullScreen;
+            _multiMonitorMode = mode;
             _rdp.Connect();
         }
         catch (Exception ex)
@@ -132,6 +153,7 @@ public sealed class RdpSession : ISession
 
     private void OnLeftFullScreen()
     {
+        EndSpan();
         LeftFullScreen?.Invoke();
         // De vuelta de todos los monitores: se reconecta en la pestaña con uno solo (UseMultimon
         // no se puede cambiar en caliente y el control se iria solo a pantalla completa).
@@ -194,16 +216,39 @@ public sealed class RdpSession : ISession
         }
     }
 
-    /// <summary>Pantalla de la pantalla completa: la elegida en la conexion o la que tiene el control.</summary>
-    private System.Drawing.Rectangle FullScreenBounds()
+    /// <summary>El rectangulo que cubren todos los monitores (pixeles fisicos, coordenadas de Windows).</summary>
+    private System.Drawing.Rectangle AllScreensBounds()
     {
         var screens = _rdp.AllScreens;
-        var chosen = _connection.FullScreenScreen;
-        return chosen >= 1 && chosen <= screens.Count ? screens[chosen - 1] : _rdp.ScreenBounds;
+        if (screens.Count == 0)
+            return _rdp.ScreenBounds;
+        var all = screens[0];
+        foreach (var s in screens)
+            all = System.Drawing.Rectangle.Union(all, s);
+        return all;
+    }
+
+    private bool _spanning;
+
+    /// <summary>
+    /// Todos los monitores: el programa tiene que poner su ventana, sin marco y encima de todo,
+    /// sobre este rectangulo (pixeles fisicos). Llega antes de reconectar.
+    /// </summary>
+    public event Action<System.Drawing.Rectangle>? SpanRequested;
+
+    /// <summary>Se acabo «todos los monitores» (salir, desconectar): la ventana vuelve a lo de antes.</summary>
+    public event Action? SpanEnded;
+
+    private void EndSpan()
+    {
+        if (!_spanning)
+            return;
+        _spanning = false;
+        SpanEnded?.Invoke();
     }
 
     /// <summary>Con todos los monitores en pantalla completa el control lleva la geometria: no se le pisa.</summary>
-    private bool MultiMonitorNow => _connection.RdpMultiMonitor && _rdp.FullScreen;
+    private bool MultiMonitorNow => _multiMonitorSession || (_connection.RdpMultiMonitor && _rdp.FullScreen);
 
     /// <summary>
     /// Empieza a pedir la escala guardada. Justo despues de entrar el servidor todavia puede decir
@@ -280,6 +325,10 @@ public sealed class RdpSession : ISession
     public void LeaveFullScreen()
     {
         try { if (_rdp.FullScreen) _rdp.FullScreen = false; } catch (Exception) { }
+        // Con la pantalla completa a cargo del programa el control puede no avisar de que sale:
+        // se vuelve a la pestaña igual (una sola vez: OnLeftFullScreen quita _spanning).
+        if (_spanning)
+            OnLeftFullScreen();
     }
 
     private static readonly int[] Scales = [100, 125, 150, 175, 200];
@@ -310,23 +359,46 @@ public sealed class RdpSession : ISession
     /// resolucion del escritorio a la de la pantalla (RDP 8.1+): sin eso se escalaria la
     /// resolucion con la que se conecto, y saldria borroso.
     /// </summary>
-    public void EnterFullScreen(int screen)
+    public void EnterFullScreen(int screen) => EnterFullScreen(_connection.RdpMultiMonitor ? Reconnect.FullScreenAllMonitors : Reconnect.None);
+
+    /// <summary>
+    /// Hay mas de un monitor en este PC: el boton de «todos los monitores» de la pestaña tiene
+    /// sentido (con uno solo seria la pantalla completa de siempre).
+    /// </summary>
+    public bool CanUseAllMonitors => _rdp.AllScreens.Count > 1;
+
+    /// <summary>
+    /// Pantalla completa en todos los monitores de este PC, aunque la conexion no lo tenga marcado
+    /// (el boton de la pestaña): cada monitor local es una pantalla del escritorio remoto. Vale
+    /// solo esa vez; al salir se vuelve a la pestaña con una sola pantalla.
+    /// </summary>
+    public void EnterFullScreenAllMonitors() => EnterFullScreen(Reconnect.FullScreenAllMonitors);
+
+    /// <summary>
+    /// Todas las pantallas remotas juntas, a pantalla completa en el monitor donde esta la ventana
+    /// (el boton de la pestaña): la sesion tiene tantas pantallas como monitores este PC, encogidas
+    /// para caber en uno. Vale solo esa vez; al salir se vuelve a la pestaña con una sola pantalla.
+    /// </summary>
+    public void EnterFullScreenAllInOne() => EnterFullScreen(Reconnect.FullScreenAllInOne);
+
+    /// <param name="multi">El modo con varias pantallas remotas, o None para una sola.</param>
+    private void EnterFullScreen(Reconnect multi)
     {
         try
         {
-            // Todos los monitores: el control solo los reparte al conectar, asi que si la sesion
-            // entro con uno (en la pestaña) hay que reconectar ya en pantalla completa. Con un
+            // Varias pantallas remotas: el control solo las reparte al conectar, asi que si la sesion
+            // entro con una (en la pestaña) hay que reconectar ya en pantalla completa. Con un
             // solo monitor local no hay nada que repartir.
-            if (_connection.RdpMultiMonitor && _rdp.AllScreens.Count > 1)
+            if (multi != Reconnect.None && _rdp.AllScreens.Count > 1)
             {
-                if (_multiMonitorSession)
+                if (_multiMonitorSession && _multiMonitorMode == multi)
                 {
                     _rdp.FullScreen = true;
                     return;
                 }
                 if (_connected)
                 {
-                    _reconnect = Reconnect.FullScreenAllMonitors;
+                    _reconnect = multi;
                     _rdp.Disconnect();
                     return;
                 }

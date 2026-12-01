@@ -917,6 +917,19 @@ public partial class MainWindow : Window
         System.Windows.Automation.AutomationProperties.SetAutomationId(closeButton, "DisconnectButton");
         System.Windows.Automation.AutomationProperties.SetAutomationId(fullButton, "TabFullScreenButton");
         header.Children.Add(fullButton);
+        // RDP con varios monitores en este PC: pantalla completa en todos (una pantalla remota por monitor).
+        Button? allMonitorsButton = null;
+        Button? allInOneButton = null;
+        if (session is RdpSession allRdp && allRdp.CanUseAllMonitors)
+        {
+            allMonitorsButton = TabButton("", Loc.Get("AllMonitorsTooltip"), new Thickness(0, 0, -6, 0));
+            System.Windows.Automation.AutomationProperties.SetAutomationId(allMonitorsButton, "TabAllMonitorsButton");
+            header.Children.Add(allMonitorsButton);
+            // Y todas las pantallas remotas juntas en el monitor de la ventana.
+            allInOneButton = TabButton("\uF246", Loc.Get("AllInOneTooltip"), new Thickness(0, 0, -6, 0));
+            System.Windows.Automation.AutomationProperties.SetAutomationId(allInOneButton, "TabAllInOneButton");
+            header.Children.Add(allInOneButton);
+        }
         header.Children.Add(detachButton);
         header.Children.Add(closeButton);
         var holder = new Border { Child = session.View };
@@ -935,6 +948,20 @@ public partial class MainWindow : Window
             DetachButton = detachButton,
         };
         fullButton.Click += (_, _) => EnterFullScreen(entry);
+        if (allMonitorsButton is not null && session is RdpSession rdpAll)
+            allMonitorsButton.Click += (_, _) =>
+            {
+                if (!entry.IsDetached)
+                    Tabs.SelectedItem = entry.Tab;
+                rdpAll.EnterFullScreenAllMonitors();
+            };
+        if (allInOneButton is not null && session is RdpSession rdpInOne)
+            allInOneButton.Click += (_, _) =>
+            {
+                if (!entry.IsDetached)
+                    Tabs.SelectedItem = entry.Tab;
+                rdpInOne.EnterFullScreenAllInOne();
+            };
         detachButton.Click += (_, _) =>
         {
             if (entry.IsDetached)
@@ -957,6 +984,11 @@ public partial class MainWindow : Window
             if (entry.Window is { } w)
                 w.Title = title.Text;
         });
+        if (session is RdpSession spanRdp)
+        {
+            spanRdp.SpanRequested += bounds => SpanOver(entry, bounds);
+            spanRdp.SpanEnded += () => EndSpan(entry);
+        }
         if (session is RdpSession rdp)
             rdp.MinimizeRequested += () => Dispatcher.BeginInvoke(() =>
             {
@@ -1034,6 +1066,55 @@ public partial class MainWindow : Window
     }
 
     private bool _fullScreen;
+
+    /// <summary>La sesion que tiene la ventana estirada sobre todos los monitores, y donde estaba antes.</summary>
+    private OpenSession? _spanned;
+    private Rect _beforeSpan;
+
+    /// <summary>
+    /// Todos los monitores (RDP): la ventana de la sesion, sin marco y encima de la barra de tareas,
+    /// sobre el rectangulo que cubren todos los monitores, como hace mstsc. El control de Windows
+    /// a pantalla completa ocupaba uno solo y encogia en el las pantallas remotas.
+    /// </summary>
+    private void SpanOver(OpenSession open, System.Drawing.Rectangle px)
+    {
+        if (open.Window is { } w)
+        {
+            w.SpanOver(ToDip(w, px));
+            return;
+        }
+        Tabs.SelectedItem = open.Tab;
+        _beforeSpan = WindowState == WindowState.Normal ? new Rect(Left, Top, Width, Height) : RestoreBounds;
+        SetFullScreen(true);
+        _spanned = open;
+        var r = ToDip(this, px);
+        WindowState = WindowState.Normal;
+        Topmost = true;
+        Left = r.X;
+        Top = r.Y;
+        Width = r.Width;
+        Height = r.Height;
+    }
+
+    private void EndSpan(OpenSession open)
+    {
+        if (open.Window is { } w)
+        {
+            w.EndSpan();
+            return;
+        }
+        if (ReferenceEquals(_spanned, open))
+            SetFullScreen(false);
+    }
+
+    /// <summary>Pixeles fisicos a unidades de WPF de esa ventana.</summary>
+    private static Rect ToDip(Window window, System.Drawing.Rectangle px)
+    {
+        var m = PresentationSource.FromVisual(window)?.CompositionTarget?.TransformFromDevice ?? System.Windows.Media.Matrix.Identity;
+        var tl = m.Transform(new Point(px.Left, px.Top));
+        var br = m.Transform(new Point(px.Right, px.Bottom));
+        return new Rect(tl, br);
+    }
     private WindowState _stateBeforeFullScreen;
     private GridLength _treeWidthBeforeFullScreen;
 
@@ -1083,6 +1164,21 @@ public partial class MainWindow : Window
             HideTabHeaders(false);
             FullScreenBar.Visibility = Visibility.Collapsed;
             _barTimer?.Stop();
+            // Salir de «todos los monitores» (Ctrl+Esc, F11, la barra): la ventana vuelve a donde
+            // estaba y la sesion vuelve a la pestaña con una sola pantalla.
+            if (_spanned is { } spanned)
+            {
+                _spanned = null;
+                Topmost = false;
+                if (WindowState == WindowState.Normal)
+                {
+                    Left = _beforeSpan.X;
+                    Top = _beforeSpan.Y;
+                    Width = _beforeSpan.Width;
+                    Height = _beforeSpan.Height;
+                }
+                spanned.Session.LeaveFullScreen();
+            }
         }
 
         if (Find(Tabs.SelectedItem)?.Session is { } session)

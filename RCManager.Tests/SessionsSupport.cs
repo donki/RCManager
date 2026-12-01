@@ -51,6 +51,8 @@ internal sealed class FakeRdpControl : IRdpControl
 
     public void SetDesktopSize(int width, int height) => Log.Add($"size {width}x{height}");
     public void SetUseMultimon(bool on) => Log.Add($"multimon {on}");
+    public void SetContainerHandledFullScreen(bool on) => Log.Add($"container {on}");
+    public void SetSmartSizing(bool on) => Log.Add($"smart {on}");
     public void Apply(RdpSettings settings) => Applied = settings;
 
     public bool UpdateDisplay(int width, int height, int scalePercent)

@@ -615,10 +615,120 @@ public sealed class RdpSessionTests : UiTest
         Assert.True(_rdp.FullScreen);
     }
 
+    [Fact]
+    public void Boton_de_todos_los_monitores_reconecta_aunque_la_conexion_no_lo_tenga()
+    {
+        _c.RdpMultiMonitor = false;
+        _rdp.AllScreens = [new Rect(0, 0, 1920, 1080), new Rect(1920, 0, 1920, 1080), new Rect(-1920, 0, 1920, 1080)];
+        var (s, _, _) = Shown(640, 400);
+        var ended = new List<string?>();
+        s.Ended += ended.Add;
+        Assert.True(s.CanUseAllMonitors);
+        Ui.Run(_rdp.RaiseConnected);
+
+        Ui.Run(s.EnterFullScreenAllMonitors);
+        Assert.Equal(["disconnect"], _rdp.Log);
+        Ui.Run(() => _rdp.RaiseDisconnected(1));
+        Assert.Empty(ended);
+        Assert.Contains("multimon True", _rdp.Log);
+        Assert.Contains("full True", _rdp.Log);
+
+        // Al salir vuelve a la pestaña con una pantalla; el boton normal sigue con una sola.
+        Ui.Run(_rdp.RaiseConnected);
+        _rdp.Log.Clear();
+        Ui.Run(_rdp.RaiseLeaveFullScreenMode);
+        Ui.Run(() => _rdp.RaiseDisconnected(1));
+        Assert.Contains("multimon False", _rdp.Log);
+        Ui.Run(_rdp.RaiseConnected);
+        _rdp.Log.Clear();
+        Ui.Run(() => s.EnterFullScreen(0));
+        Assert.DoesNotContain("disconnect", _rdp.Log);
+        Assert.Empty(ended);
+    }
+
+    [Fact]
+    public void Todos_los_monitores_pide_estirar_la_ventana_y_la_suelta_al_salir()
+    {
+        _rdp.AllScreens = [new Rect(0, 0, 1920, 1080), new Rect(-1920, 0, 1920, 1080), new Rect(1920, 0, 1920, 1080)];
+        var (s, _, _) = Shown(640, 400);
+        var spans = new List<Rect>();
+        var ended = 0;
+        s.SpanRequested += spans.Add;
+        s.SpanEnded += () => ended++;
+        Ui.Run(_rdp.RaiseConnected);
+
+        Ui.Run(s.EnterFullScreenAllMonitors);
+        Ui.Run(() => _rdp.RaiseDisconnected(1));
+        Assert.Equal([new Rect(-1920, 0, 5760, 1080)], spans);   // la union de los tres, como mstsc
+        Assert.Contains("size 5760x1080", _rdp.Log);
+
+        // La barra de conexion (o Ctrl+Alt+Pausa) pide salir: se suelta la ventana una sola vez.
+        Ui.Run(_rdp.RaiseConnected);
+        Ui.Run(_rdp.RaiseRequestLeaveFullScreen);
+        Ui.Run(_rdp.RaiseLeaveFullScreenMode);
+        Assert.Equal(1, ended);
+        Ui.Run(() => _rdp.RaiseDisconnected(1));
+        Assert.Contains("container False", _rdp.Log);
+    }
+
+    [Fact]
+    public void Si_se_corta_estirada_se_suelta_la_ventana()
+    {
+        _rdp.AllScreens = [new Rect(0, 0, 1920, 1080), new Rect(1920, 0, 1920, 1080)];
+        var (s, _, _) = Shown(640, 400);
+        var ended = 0;
+        s.SpanEnded += () => ended++;
+        Ui.Run(_rdp.RaiseConnected);
+        Ui.Run(s.EnterFullScreenAllMonitors);
+        Ui.Run(() => _rdp.RaiseDisconnected(1));   // reconecta estirada
+        Ui.Run(_rdp.RaiseConnected);
+        Ui.Run(() => _rdp.RaiseDisconnected(2));   // y se corta de verdad
+        Assert.Equal(1, ended);
+    }
+
+    [Fact]
+    public void Todas_en_un_monitor_usa_la_pantalla_completa_del_control_y_escala()
+    {
+        _c.RdpSmartSizing = false;
+        _rdp.AllScreens = [new Rect(0, 0, 1920, 1080), new Rect(-1920, 0, 1920, 1080), new Rect(1920, 0, 1920, 1080)];
+        var (s, _, _) = Shown(640, 400);
+        var spans = 0;
+        s.SpanRequested += _ => spans++;
+        Ui.Run(_rdp.RaiseConnected);
+
+        Ui.Run(s.EnterFullScreenAllInOne);
+        Assert.Equal(["disconnect"], _rdp.Log);
+        Ui.Run(() => _rdp.RaiseDisconnected(1));
+        Assert.Equal(["disconnect", "multimon True", "container False", "smart True", "size 5760x1080", "full True", "connect"], _rdp.Log);
+        Assert.Equal(0, spans);   // la ventana no se estira: la pantalla completa es la del control
+
+        // Desde aqui, «una en cada monitor» es otro modo: reconecta.
+        Ui.Run(_rdp.RaiseConnected);
+        _rdp.Log.Clear();
+        Ui.Run(s.EnterFullScreenAllMonitors);
+        Assert.Equal(["disconnect"], _rdp.Log);
+
+        // Y de vuelta a la pestaña, el escalado de la conexion (apagado).
+        Ui.Run(() => _rdp.RaiseDisconnected(1));
+        Ui.Run(_rdp.RaiseConnected);
+        _rdp.Log.Clear();
+        Ui.Run(_rdp.RaiseLeaveFullScreenMode);
+        Ui.Run(() => _rdp.RaiseDisconnected(1));
+        Assert.Contains("smart False", _rdp.Log);
+        Assert.Contains("multimon False", _rdp.Log);
+    }
+
+    [Fact]
+    public void Con_un_monitor_no_hay_boton_de_todos_los_monitores()
+    {
+        _rdp.AllScreens = [new Rect(0, 0, 1920, 1080)];
+        Assert.False(Create().CanUseAllMonitors);
+    }
+
     [Theory]
-    [InlineData(0, "size 1920x1080")]   // la del control
-    [InlineData(2, "size 2560x1440")]   // la elegida en la conexion
-    [InlineData(5, "size 1920x1080")]   // una que ya no existe: la del control
+    [InlineData(0, "size 4480x1440")]   // siempre todos los monitores juntos,
+    [InlineData(2, "size 4480x1440")]   // elija la conexion la pantalla que elija
+    [InlineData(5, "size 4480x1440")]
     public void Todos_los_monitores_reconecta_en_pantalla_completa_y_vuelve_a_la_pestaña(int chosen, string size)
     {
         _c.RdpMultiMonitor = true;
@@ -635,7 +745,7 @@ public sealed class RdpSessionTests : UiTest
         Assert.Equal(["disconnect"], _rdp.Log);
         Ui.Run(() => _rdp.RaiseDisconnected(1));   // no es un cierre: reconecta (en segundo plano)
         Assert.Empty(ended);
-        Assert.Equal(["disconnect", "multimon True", size, "full True", "connect"], _rdp.Log);
+        Assert.Equal(["disconnect", "multimon True", "container True", "smart True", size, "full True", "connect"], _rdp.Log);
 
         // Ya en todos los monitores: volver a pedirla solo la pone.
         Ui.Run(_rdp.RaiseConnected);
@@ -650,7 +760,7 @@ public sealed class RdpSessionTests : UiTest
         Assert.Equal(["disconnect"], _rdp.Log);
         Ui.Run(() => _rdp.RaiseDisconnected(1));
         var (w, h) = Physical(s.View, 640, 400);
-        Assert.Equal(["disconnect", "multimon False", $"size {w}x{h}", "full False", "connect"], _rdp.Log);
+        Assert.Equal(["disconnect", "multimon False", "container False", "smart True", $"size {w}x{h}", "full False", "connect"], _rdp.Log);
         Assert.Empty(ended);
 
         // Y la siguiente desconexion ya es un cierre.
@@ -674,7 +784,7 @@ public sealed class RdpSessionTests : UiTest
         _rdp.DisconnectError = new InvalidOperationException("ya cerrado");
         Ui.Run(_rdp.RaiseLeaveFullScreenMode);
         Ui.Run(() => _rdp.RaiseDisconnected(1));
-        Assert.Equal(["disconnect", "multimon False", "size 1280x800", "full False", "connect"], _rdp.Log);
+        Assert.Equal(["disconnect", "multimon False", "container False", "smart True", "size 1280x800", "full False", "connect"], _rdp.Log);
     }
 
     [Fact]

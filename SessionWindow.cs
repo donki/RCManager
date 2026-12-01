@@ -201,6 +201,34 @@ public sealed class SessionWindow : Window
 
     public bool IsFullScreen => _fullScreen;
 
+    /// <summary>Todos los monitores (RDP): sin marco y encima de todo sobre <paramref name="dip"/>.</summary>
+    public void SpanOver(Rect dip)
+    {
+        SetFullScreen(true);
+        WindowState = WindowState.Normal;
+        Topmost = true;
+        Left = dip.X;
+        Top = dip.Y;
+        Width = dip.Width;
+        Height = dip.Height;
+    }
+
+    /// <summary>Fin de «todos los monitores»: la ventana vuelve a donde estaba.</summary>
+    public void EndSpan()
+    {
+        if (!Topmost)
+            return;
+        Topmost = false;
+        SetFullScreen(false);
+        if (WindowState == WindowState.Normal)
+        {
+            Left = _beforeFullScreen.X;
+            Top = _beforeFullScreen.Y;
+            Width = _beforeFullScreen.Width;
+            Height = _beforeFullScreen.Height;
+        }
+    }
+
     public void SetFullScreen(bool on)
     {
         if (_fullScreen == on)

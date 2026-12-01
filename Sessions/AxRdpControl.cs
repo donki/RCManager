@@ -41,6 +41,12 @@ internal sealed class AxRdpControl : IRdpControl
             ns.UseMultimon = on;
     }
 
+    public void SetContainerHandledFullScreen(bool on) =>
+        ((IMsRdpClientAdvancedSettings8)_ax.AdvancedSettings9).ContainerHandledFullScreen = on ? 1 : 0;
+
+    public void SetSmartSizing(bool on) =>
+        ((IMsRdpClientAdvancedSettings8)_ax.AdvancedSettings9).SmartSizing = on;
+
     public void Apply(RdpSettings s)
     {
         _ax.Server = s.Server;

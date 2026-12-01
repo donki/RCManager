@@ -23,6 +23,16 @@ internal interface IRdpControl
     /// <summary>Todos los monitores (solo se puede cambiar antes de conectar).</summary>
     void SetUseMultimon(bool on);
 
+    /// <summary>
+    /// Pantalla completa a cargo del programa y no del control (solo antes de conectar). Con todos
+    /// los monitores hace falta: la del control ocupa un solo monitor y encoge en el el escritorio
+    /// entero; el programa, como mstsc, estira su ventana sobre todos.
+    /// </summary>
+    void SetContainerHandledFullScreen(bool on);
+
+    /// <summary>Escalar el escritorio remoto al tamaño del control (SmartSizing; se puede cambiar en caliente).</summary>
+    void SetSmartSizing(bool on);
+
     /// <summary>Copia los ajustes al control (antes de conectar).</summary>
     void Apply(RdpSettings settings);
 
