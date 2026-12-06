@@ -1,5 +1,16 @@
 ﻿# Changelog — sOC Remote Connections Manager
 
+## 2026.12.7.0 — Menú de los cuadros de texto
+
+- **Botón derecho en cualquier cuadro de texto** (también en las contraseñas): Cortar, Copiar,
+  Pegar y Seleccionar todo, con sus iconos, en el idioma de la aplicación y con el mismo aspecto que
+  los demás menús, en claro y en oscuro, en vez del menú gris de Windows. En una contraseña no se
+  puede ni cortar ni copiar, y lo que no se puede hacer sale apagado.
+- Pruebas: la de una sola instancia que fallaba de vez en cuando ya no falla. Esperaba el cerrojo
+  de la instancia anterior un segundo, y con el equipo cargado Windows tarda más en soltarlo: el hilo
+  que lo tenía ya ha terminado para .NET, pero el sistema aún no lo ha dado por abandonado. Ahora
+  espera hasta diez segundos.
+
 ## 2026.12.1.0 — Subir arrastrando desde el Explorador de Windows
 
 - **Arrastrar ficheros y carpetas del Explorador (o del escritorio) al panel del servidor** los

@@ -37,6 +37,9 @@ public partial class App : Application
         // Debug con SOC_SANDBOX: datos en otra carpeta y sin conectar a nada (pruebas de interfaz).
         Sandbox.Apply();
 
+        // El menu de cortar, copiar y pegar de los cuadros de texto, con el aspecto comun (General 6.14).
+        TextMenu.Install(Loc.Get);
+
         // Un error que no se esperaba no puede cerrar la aplicacion (constitucion general, 6.12):
         // se apunta en el registro con la traza y se avisa en el idioma del usuario. Las sesiones
         // abiertas siguen vivas.

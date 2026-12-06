@@ -106,7 +106,7 @@ Framework 4.8 porque MSBuild de .NET Core no resuelve referencias COM.
 
 ## Pruebas
 
-`RCManager.Tests` (xUnit): **1011 pruebas**: 1007 en verde y 4 de integración que se saltan solas sin servidor de pruebas (abajo). Referencian la aplicación entera y
+`RCManager.Tests` (xUnit): **1012 pruebas**: 1008 en verde y 4 de integración que se saltan solas sin servidor de pruebas (abajo). Referencian la aplicación entera y
 prueban la lógica (importadores .rdm/.rdp, exportar e importar .rcm, modelo y árbol, almacén, ajustes, DPAPI y cifrado de la
 nube, Google Drive/OneDrive y OAuth con un HTTP falso, errores de conexión, textos es/en, permisos,
 FTP contra un servidor FTP falso en 127.0.0.1, SFTP/SCP contra uno en memoria, el intérprete y las

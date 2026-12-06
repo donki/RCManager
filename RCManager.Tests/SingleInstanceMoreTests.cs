@@ -26,7 +26,11 @@ public sealed class SingleInstanceMoreTests : UiTest
         try
         {
             using var mine = new SingleInstance(name);
-            Assert.True(mine.TryClaim());
+            // Join vuelve al acabar el hilo administrado, pero el del sistema sigue unos milisegundos
+            // con su limpieza y Windows no da el mutex por abandonado hasta que muere: con espera
+            // cero fallaba a ratos (2 de 6 el 2026-10-16, con el equipo cargado). Se espera como
+            // esperaria otra instancia de verdad.
+            Assert.True(mine.TryClaim(TimeSpan.FromSeconds(10)));
             Assert.True(mine.IsOwner);
         }
         finally
